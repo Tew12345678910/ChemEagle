@@ -1,3 +1,4 @@
+from functools import lru_cache
 from PIL import Image
 import pytesseract
 from chemrxnextractor import RxnExtractor
@@ -11,8 +12,13 @@ import json
 import torch
 from chemiener import ChemNER
 from huggingface_hub import hf_hub_download
-ckpt_path = "./ner.ckpt"
-model2 = ChemNER(ckpt_path, device = torch.device('cuda' if torch.cuda.is_available() else 'cpu'))
+
+
+@lru_cache(maxsize=1)
+def _chem_ner():
+    """Load ChemNER only when the image-text agent actually requests named entities."""
+    return ChemNER("./ner.ckpt", device=torch.device("cuda" if torch.cuda.is_available() else "cpu"))
+
 import base64
 import os
 import shutil
@@ -222,7 +228,7 @@ def NER_from_text_in_image(image_path: str) -> dict:
     rxn_extractor = RxnExtractor(model_dir, use_cuda=use_cuda)
 
     # 4. Extract reactions (note: get_reactions requires list input)
-    predictions = model2.predict_strings([paragraph])
+    predictions = _chem_ner().predict_strings([paragraph])
 
     return predictions 
 

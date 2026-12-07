@@ -38,6 +38,7 @@ import time
 from typing import Optional
 
 from openai import OpenAI
+from performance_profile import measure_completion, profiling_pdf
 
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
 DEFAULT_MODEL = "gemini-3.7-flash"
@@ -82,8 +83,13 @@ def get_client(api_key: Optional[str] = None, base_url: Optional[str] = None,
     The key also goes out as an ``api-key`` header, which Azure-style API
     gateways require and plain OpenAI-compatible servers ignore."""
     key = resolve_key(api_key)
+    http_options = {}
+    if os.getenv("CHEMEAGLE_HOSTED_REQUEST_GATE"):
+        from hosted_request_gate import configured_hosted_client
+
+        http_options["http_client"] = configured_hosted_client()
     client = OpenAI(base_url=resolve_base_url(base_url), api_key=key,
-                    default_headers={"api-key": key}, timeout=timeout, max_retries=max_retries)
+                    default_headers={"api-key": key}, timeout=timeout, max_retries=max_retries, **http_options)
     completions = client.chat.completions
     completions.create = streaming_create(completions.create)
     return client
@@ -131,8 +137,11 @@ def streaming_create(original):
     is retried once from the start. Requests that already set ``stream=True``, and models for which
     :func:`_stream_wanted` is false, pass through unchanged."""
     def create(*args, **kwargs):
-        if kwargs.get("stream") or not _stream_wanted(kwargs.get("model")):
+        if kwargs.get("stream"):
             return retry_gateway(lambda: original(*args, **kwargs))
+        model = kwargs.get("model")
+        if not _stream_wanted(model):
+            return measure_completion(model, lambda: retry_gateway(lambda: original(*args, **kwargs)))
         kw = dict(kwargs, stream=True)
         options = dict(kw.get("stream_options") or {})
         options.setdefault("include_usage", True)
@@ -140,7 +149,7 @@ def streaming_create(original):
 
         def run(received):
             return _collect_completion(_counted(original(*args, **kw), received))
-        return retry_gateway(lambda: retry_broken_stream(run))
+        return measure_completion(model, lambda: retry_gateway(lambda: retry_broken_stream(run)))
 
     return create
 
@@ -312,8 +321,10 @@ def model_kwargs(model_name: Optional[str] = None, *, temperature: Optional[floa
 def _stream_to_message(chunks):
     """Assemble a streamed chat completion into the small message shape final_json_call reads."""
     from types import SimpleNamespace
-    content, calls, finish = [], {}, None
+    content, calls, finish, usage = [], {}, None, None
     for chunk in chunks:
+        if getattr(chunk, "usage", None) is not None:
+            usage = chunk.usage
         for choice in getattr(chunk, "choices", None) or []:
             delta = choice.delta
             if delta is not None and delta.content:
@@ -332,7 +343,7 @@ def _stream_to_message(chunks):
     if tcs:
         as_dict["tool_calls"] = [{"id": t.id, "type": "function", "function": {"name": t.function.name, "arguments": t.function.arguments}} for t in tcs]
     message = SimpleNamespace(role="assistant", content=as_dict["content"], tool_calls=tcs or None, as_dict=as_dict)
-    return SimpleNamespace(choices=[SimpleNamespace(message=message, finish_reason=finish)], usage=None)
+    return SimpleNamespace(choices=[SimpleNamespace(message=message, finish_reason=finish)], usage=usage)
 
 
 _LENIENT_BS = re.compile(r'\\\\|\\(?!["\\/bfnrtu])')
@@ -395,6 +406,10 @@ def final_json_call(client: OpenAI, model_name: str, messages: list, mk: dict, *
     def create(**kw):
         if stream:
             kw = dict(kw, stream=True)
+            if profiling_pdf():
+                options = dict(kw.get("stream_options") or {})
+                options.setdefault("include_usage", True)
+                kw["stream_options"] = options
 
             def run(received):
                 if retry is None:
@@ -402,7 +417,7 @@ def final_json_call(client: OpenAI, model_name: str, messages: list, mk: dict, *
                 else:
                     chunks = retry(client.chat.completions.create, max_retries=6, base_delay=3, backoff_factor=2, **kw)
                 return _stream_to_message(_counted(chunks, received))
-            return retry_broken_stream(run)
+            return measure_completion(model_name, lambda: retry_broken_stream(run))
         if retry is None:
             return client.chat.completions.create(**kw)
         # six retries (3 s ... 96 s, about three minutes in all): a gateway 502 window of ~90 s was seen on 2026-09-17

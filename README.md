@@ -10,9 +10,13 @@
 <div align="center",width="100">
 </div> 
 
-This is the official code of the [paper](https://arxiv.org/abs/2507.20230) "A Multi-Agent System Enables Versatile Information Extraction from the Chemical Literature".
+The [upstream ChemEagle repository](https://github.com/CYF2000127/ChemEagle) accompanies the [ChemEagle research paper](https://arxiv.org/abs/2507.20230).
 
 
+
+## ChemPigion
+
+This fork includes [ChemPigion](CHEMPIGION.md), a PDF workflow for articles and supporting information with original RxnIM evidence and source-linked review. The workflow guide covers setup, validation and credits.
 
 ## :sparkles: Highlights
 <p align="justify">

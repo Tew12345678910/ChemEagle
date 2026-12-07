@@ -819,6 +819,20 @@ def _local_opsin_smiles(name: str) -> Optional[str]:
         return None
 
 
+def resolve_opsin_batch(names, command):
+    """Resolve systematic names in one local CLI process, preserving empty answers."""
+    import subprocess
+
+    names = tuple(names)
+    inputs = tuple(" ".join(name.split()) for name in names)
+    result = subprocess.run(command, input="\n".join(inputs) + "\n", capture_output=True, text=True,
+                            timeout=120, check=True)
+    outputs = result.stdout.splitlines()
+    if len(outputs) != len(names):
+        raise ValueError("Local OPSIN returned an unexpected number of results")
+    return {name: _accept_opsin_smiles(output) for name, output in zip(names, outputs, strict=True)}
+
+
 def _query_opsin_smiles(name: str, timeout: float = 5.0) -> Optional[str]:
     """OPSIN (IUPAC name -> SMILES) fallback. Free, deterministic, name-only.
 

@@ -20,13 +20,16 @@ import easyocr
 
 class RxnIM:
 
-    def __init__(self, model_path, device=None):
+    inference_max_len = 512
+
+    def __init__(self, model_path, device=None, *, molnextr_path=None):
         args = self._get_args()
         args.format = 'reaction'
         states = torch.load(model_path, map_location=torch.device('cpu'))
         if device is None:
             device = torch.device('cpu')
         self.device = device
+        self.molnextr_path = molnextr_path
         self.tokenizer = get_tokenizer(args)
         self.model = self.get_model(args, self.tokenizer, self.device, states['state_dict'])
         self.transform = make_transforms('test', augment=False, debug=False)
@@ -76,7 +79,7 @@ class RxnIM:
         return model
 
     def get_molnextr(self):
-        ckpt_path = hf_hub_download("CYF200127/ChemEAGLEModel", "molnextr.pth")
+        ckpt_path = self.molnextr_path or hf_hub_download("CYF200127/ChemEAGLEModel", "molnextr.pth")
         molnextr = MolNexTR(ckpt_path, device=self.device)
         return molnextr
 
@@ -94,12 +97,12 @@ class RxnIM:
             images, refs = zip(*[self.transform(image) for image in batch_images])
             images = torch.stack(images, dim=0).to(device)
             with torch.no_grad():
-                pred_seqs, pred_scores = self.model(images, max_len=tokenizer.max_len)
-            for i, (seqs, scores) in enumerate(zip(pred_seqs, pred_scores)):
-                reactions = tokenizer.sequence_to_data(seqs.tolist(), scores.tolist(), scale=refs[i]['scale'])
+                pred_seqs, pred_scores = self.model(images, max_len=self.inference_max_len)
+            for image, ref, seqs, scores in zip(batch_images, refs, pred_seqs, pred_scores, strict=True):
+                reactions = tokenizer.sequence_to_data(seqs.tolist(), scores.tolist(), scale=ref['scale'])
                 reactions = postprocess_reactions(
                     reactions,
-                    image=input_images[i],
+                    image=image,
                     molnextr=self.molnextr if molnextr else None,
                     ocr=self.ocr_model if ocr else None
                 )
@@ -164,7 +167,7 @@ class RxnIM:
 
 class MolDetect:
 
-    def __init__(self, model_path, device = None, coref = False):
+    def __init__(self, model_path, device = None, coref = False, *, graph_device=None):
         args = self._get_args()
         if not coref: args.format = 'bbox'
         else: args.format = 'coref'
@@ -172,6 +175,7 @@ class MolDetect:
         if device is None:
             device = torch.device('cpu')
         self.device = device 
+        self.graph_device = torch.device(graph_device) if graph_device is not None else device
         self.tokenizer = get_tokenizer(args)
         self.model = self.get_model(args, self.tokenizer, self.device, states['state_dict'])
         self.transform = make_transforms('test', augment=False, debug=False)
@@ -223,7 +227,7 @@ class MolDetect:
 
     def get_molnextr(self): 
         ckpt_path = hf_hub_download("CYF200127/ChemEAGLEModel", "molnextr.pth")
-        molnextr = MolNexTR(ckpt_path, device=self.device)
+        molnextr = MolNexTR(ckpt_path, device=self.graph_device)
         return molnextr
 
     def get_ocr_model(self):
@@ -243,12 +247,13 @@ class MolDetect:
             images = torch.stack(images, dim=0).to(device)
             with torch.no_grad():
                 pred_seqs, pred_scores = self.model(images, max_len=tokenizer.max_len)
-            for i, (seqs, scores) in enumerate(zip(pred_seqs, pred_scores)):
-                bboxes = tokenizer.sequence_to_data(seqs.tolist(), scores.tolist(), scale=refs[i]['scale'])
+            for image, ref, seqs, scores in zip(batch_images, refs, pred_seqs, pred_scores, strict=True):
+                bboxes = tokenizer.sequence_to_data(seqs.tolist(), scores.tolist(), scale=ref['scale'])
                 if coref: 
-                    bboxes = postprocess_coref_results(bboxes, image = input_images[i], molnextr = self.molnextr if molnextr else None, ocr = self.ocr_model if ocr else None)
+                    bboxes = postprocess_coref_results(bboxes, image=image, molnextr=self.molnextr if molnextr else None,
+                                                      ocr=self.ocr_model if ocr else None)
                 if not coref:
-                    bboxes = postprocess_bboxes(bboxes, image = input_images[i], molnextr = self.molnextr if molnextr else None)
+                    bboxes = postprocess_bboxes(bboxes, image=image, molnextr=self.molnextr if molnextr else None)
                 predictions.append(bboxes)
         return predictions
 

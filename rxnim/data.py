@@ -470,11 +470,15 @@ def postprocess_reactions(reactions, image_file=None, image=None, molnextr=None,
                 pred_reactions[i].bboxes[j].set_smiles(pred['smiles'],pred["symbols"], pred["coords"],pred["edges"],pred['molfile'],pred['atoms'], pred['bonds'])
                 #deduplicated[i].set_smiles(pred['smiles'],pred['oringinal_coords'],pred['original_symbols'],pred['orignal_edges'])
     if ocr:
+        text_by_pixels = {}
         for reaction in pred_reactions:
             for bbox in reaction.bboxes:
                 if not bbox.is_mol:
-                    text = ocr.readtext(bbox.image(), detail=0)
-                    bbox.set_text(text)
+                    crop = bbox.image()
+                    key = crop.shape, crop.dtype, crop.tobytes()
+                    if key not in text_by_pixels:
+                        text_by_pixels[key] = ocr.readtext(crop, detail=0)
+                    bbox.set_text(list(text_by_pixels[key]))
     return pred_reactions.to_json()
 
 def postprocess_bboxes(bboxes, image = None, molnextr = None, batch_size = 32):

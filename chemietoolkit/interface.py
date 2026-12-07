@@ -105,7 +105,7 @@ class ChemIEToolkit:
         return self._coref
 
     @lru_cache(maxsize=None)
-    def init_coref(self, ckpt_path=None):
+    def init_coref(self, ckpt_path=None, *, graph_device=None):
         """
         Set model to custom checkpoint
         Parameters:
@@ -113,7 +113,7 @@ class ChemIEToolkit:
         """
         if ckpt_path is None:
             ckpt_path = hf_hub_download("CYF200127/ChemEAGLEModel", "corefdet.ckpt")
-        self._coref = MolDetect(ckpt_path, device=self.device, coref=True)
+        self._coref = MolDetect(ckpt_path, device=self.device, coref=True, graph_device=graph_device)
 
 
     @property

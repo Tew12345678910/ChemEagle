@@ -2065,7 +2065,7 @@ def get_full_reaction(image_path: str) -> dict:
     return combined_result
 
 
-def get_full_reaction_template(image_path: str) -> dict:
+def get_full_reaction_template(image_path: str, *, include_rxnim_prediction: bool = False) -> dict:
     '''
     Returns a structured dictionary of reactions extracted from the image,
     including reactants, conditions, and products, with their smiles, text, and bbox.
@@ -2101,10 +2101,9 @@ def get_full_reaction_template(image_path: str) -> dict:
     data = coref_results[0]
     parsed = parse_coref_data_with_fallback(data)
 
-    combined_result = {
-        #"reaction_prediction": raw_prediction,  # is a list
-        "molecule_coref": parsed               # structured molecule recognition result
-    }
+    combined_result = {"molecule_coref": parsed}
+    if include_rxnim_prediction:
+        combined_result["reaction_prediction"] = raw_prediction
     print(f"combined_result:{combined_result}")
     return combined_result
 

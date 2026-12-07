@@ -92,6 +92,7 @@ def ChemEagle(
     source_context: Optional[dict] = None,
     checkpoint_dir: str = "outputs/entry-checkpoints",
     recovery_budget: int = 4,
+    include_rxnim_prediction: bool = False,
 ) -> dict:
     """ChemEagle over any OpenAI-compatible endpoint (replaces the deprecated
     Azure OpenAI route of ``ChemEagle_azure``). Every LLM call goes through
@@ -137,13 +138,15 @@ def ChemEagle(
         source_context: PDF page, reference-page and supplied SI evidence.
         checkpoint_dir: directory for immutable extraction-stage checkpoints.
         recovery_budget: at most four semantic recovery requests per image.
+        include_rxnim_prediction: give the image synthesizer the RxnIM reaction and arrow assignments.
     """
     use_confidence = confidence.env_switch(use_confidence, "CHEMEAGLE_CONFIDENCE", True)
     run_kwargs = dict(model_name=model_name, base_url=base_url, api_key=api_key,
                       use_plan_observer=use_plan_observer, use_action_observer=use_action_observer,
                       use_network=use_network, preserve_entries=preserve_entries,
                       entry_inventory=entry_inventory, source_context=source_context,
-                      checkpoint_dir=checkpoint_dir, recovery_budget=recovery_budget)
+                      checkpoint_dir=checkpoint_dir, recovery_budget=recovery_budget,
+                      include_rxnim_prediction=include_rxnim_prediction)
     if not use_confidence:
         return _run_chemeagle(image_path, artifacts=artifacts, **run_kwargs)
 
@@ -189,6 +192,7 @@ def _run_chemeagle(
     source_context: Optional[dict] = None,
     checkpoint_dir: str = "outputs/entry-checkpoints",
     recovery_budget: int = 4,
+    include_rxnim_prediction: bool = False,
 ) -> dict:
     """The extraction itself (planner, agents, final synthesis, post-verification);
     ChemEagle adds the optional confidence scorer around it. Arguments as in ChemEagle."""
@@ -271,6 +275,12 @@ def _run_chemeagle(
     # Resolve the planner's ordered agent list into an executable agent sequence
     # (order-preserving dedup + composite-agent mutual exclusion; see helper).
     ordered_agents, has_text_extraction = _resolve_ordered_agents(agent_list)
+    if include_rxnim_prediction and not any(name in ordered_agents for name in (
+        "get_full_reaction_template",
+        "process_reaction_image_with_product_variant_R_group",
+        "process_reaction_image_with_table_R_group",
+    )):
+        ordered_agents.insert(0, "get_full_reaction_template")
     print(f"[dispatch] Ordered agents (planner order): {ordered_agents}")
 
     AGENT_MAP = {
@@ -290,6 +300,8 @@ def _run_chemeagle(
 
     def _new_agent_args(agent_name: str) -> dict:
         args = {"image_path": image_path}
+        if include_rxnim_prediction and agent_name == "get_full_reaction_template":
+            args["include_rxnim_prediction"] = True
         if agent_name in NEW_AGENTS_ACCEPT_MODEL:
             args["model_name"] = model_name
             args["base_url"] = base_url

@@ -8,6 +8,8 @@ opencv-python-headless==4.5.4.60
 Pillow==9.5.0
 ipython
 openai
+httpx
+jsonschema
 albumentations==1.1.0
 matplotlib>=3.5.3
 SmilesPE==0.0.3
@@ -23,6 +25,7 @@ cairosvg
 PyPDF2
 pdfminer
 pdf2image
+pdfplumber>=0.11.9
 pytesseract
 safetensors
 chemrxnextractor @ git+https://github.com/CrystalEye42/ChemRxnExtractor.git@0f9529dbe3656e4ef5ea96c5b5ba990f7481700b

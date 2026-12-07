@@ -90,8 +90,9 @@ class Transformer(nn.Module):
             pred_seq_logits = self.vocal_classifier(hs.transpose(0, 1))
             return pred_seq_logits
         else:
-            end = torch.zeros(bs).bool().to(memory.device)
-            end_lens = torch.zeros(bs).long().to(memory.device)
+            end = torch.zeros(bs, dtype=torch.bool, device=memory.device)
+            # Keep the full generated prefix when an image reaches the token budget.
+            end_lens = torch.full((bs,), max_len, dtype=torch.long, device=memory.device)
             input_embed = self.det_embed.weight.unsqueeze(0).repeat(bs, 1, 1).transpose(0, 1)
             states, pred_token = [None] * bs, [None] * bs
             pred_seq, pred_scores = [], []
@@ -119,16 +120,14 @@ class Transformer(nn.Module):
 
                 if self.pred_eos:
                     stop_state = pred_token.squeeze(1).eq(self.tokenizer.EOS_ID)
-                    end_lens += seq_i * (~end * stop_state)
-                    end = (stop_state + end).bool()
+                    end_lens = torch.where(stop_state & ~end, seq_i, end_lens)
+                    end |= stop_state
                     if end.all() and seq_i > 4:
                         break
 
                 token = log_probs[:, :, :self.num_vocal - 2].argmax(dim=-1)
                 input_embed = self.vocal_embed(token.transpose(0, 1))
 
-            if not self.pred_eos:
-                end_lens = end_lens.fill_(max_len)
             pred_seq = torch.cat(pred_seq, dim=1)
             pred_seq = [seq[:end_idx] for end_idx, seq in zip(end_lens, pred_seq)]
             pred_scores = torch.cat(pred_scores, dim=1)
